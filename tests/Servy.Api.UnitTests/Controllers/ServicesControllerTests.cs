@@ -6,7 +6,6 @@ using Servy.Api.Models;
 using Servy.Core.DTOs;
 using Servy.Core.Enums;
 using Servy.Core.Services;
-using Servy.Infrastructure.Data;
 using Shouldly;
 using System.ServiceProcess;
 using Xunit;
@@ -14,21 +13,19 @@ using Xunit;
 namespace Servy.Api.UnitTests.Controllers
 {
     /// <summary>
-    /// Unit tests for the ServicesController.
+    /// Unit tests for the ServicesController (query and search operations).
     /// </summary>
     public class ServicesControllerTests
     {
         private readonly IServiceManager _serviceManager;
-        private readonly IServiceRepository _serviceRepository;
         private readonly ILogger<ServicesController> _logger;
         private readonly ServicesController _controller;
 
         public ServicesControllerTests()
         {
             _serviceManager = Substitute.For<IServiceManager>();
-            _serviceRepository = Substitute.For<IServiceRepository>();
             _logger = Substitute.For<ILogger<ServicesController>>();
-            _controller = new ServicesController(_serviceManager, _serviceRepository, _logger);
+            _controller = new ServicesController(_serviceManager, _logger);
         }
 
         [Fact]
@@ -127,276 +124,97 @@ namespace Servy.Api.UnitTests.Controllers
         }
 
         [Fact]
-        public async Task InstallService_ReturnsOkResult_WhenInstallationSucceeds()
+        public void SearchServices_ReturnsFilteredByName()
         {
             // Arrange
-            var request = new InstallServiceRequest
+            var services = new List<ServiceInfo>
             {
-                ServiceName = "TestService",
-                ServiceDescription = "Test Service Description",
-                ProcessPath = "C:\\Windows\\System32\\notepad.exe",
-                StartupDirectory = "C:\\Windows\\System32",
-                ServiceStartType = "Automatic",
-                ProcessPriority = "Normal"
+                new ServiceInfo { Name = "TestService1", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic },
+                new ServiceInfo { Name = "TestService2", Status = ServiceStatus.Stopped, StartupType = ServiceStartType.Manual },
+                new ServiceInfo { Name = "OtherService", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic }
             };
-
-            _serviceManager.InstallService(
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<ServiceStartType>(),
-                Arg.Any<ProcessPriority>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<bool>(),
-                Arg.Any<ulong>(),
-                Arg.Any<bool>(),
-                Arg.Any<int>(),
-                Arg.Any<int>(),
-                Arg.Any<RecoveryAction>(),
-                Arg.Any<int>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<int>(),
-                Arg.Any<int>(),
-                Arg.Any<bool>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<string>(),
-                Arg.Any<bool>()
-            ).Returns(Task.FromResult(true));
+            _serviceManager.GetAllServices().Returns(services);
 
             // Act
-            var result = await _controller.InstallService(request);
+            var result = _controller.SearchServices(nameFilter: "Test");
 
             // Assert
             result.ShouldBeOfType<OkObjectResult>();
             var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldBe("Service installed successfully.");
+            var responseData = okResult!.Value as IEnumerable<ServiceStatusResponse>;
+            responseData.ShouldNotBeNull();
+            responseData.Count().ShouldBe(2);
+            responseData.All(s => s.ServiceName.Contains("Test")).ShouldBeTrue();
         }
 
         [Fact]
-        public async Task UninstallService_ReturnsOkResult_WhenUninstallSucceeds()
+        public void SearchServices_ReturnsFilteredByStatus()
         {
             // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "TestService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceManager.UninstallService(request.ServiceName).Returns(Task.FromResult(true));
-
-            // Act
-            var result = await _controller.UninstallService(request);
-
-            // Assert
-            result.ShouldBeOfType<OkObjectResult>();
-            var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldBe("Service uninstalled successfully.");
-        }
-
-        [Fact]
-        public async Task UninstallService_ReturnsNotFound_WhenServiceDoesNotExist()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "NonExistentService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(false);
-
-            // Act
-            var result = await _controller.UninstallService(request);
-
-            // Assert
-            result.ShouldBeOfType<NotFoundObjectResult>();
-            var notFoundResult = result as NotFoundObjectResult;
-            var response = notFoundResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeFalse();
-            response.Message.ShouldBe("Service not found.");
-        }
-
-        [Fact]
-        public void StartService_ReturnsOkResult_WhenStartSucceeds()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "TestService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceManager.GetServiceStartupType(request.ServiceName).Returns(ServiceStartType.Automatic);
-            _serviceManager.StartService(request.ServiceName).Returns(true);
-
-            // Act
-            var result = _controller.StartService(request);
-
-            // Assert
-            result.ShouldBeOfType<OkObjectResult>();
-            var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldBe("Service started successfully.");
-        }
-
-        [Fact]
-        public void StartService_ReturnsBadRequest_WhenServiceIsDisabled()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "TestService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceManager.GetServiceStartupType(request.ServiceName).Returns(ServiceStartType.Disabled);
-
-            // Act
-            var result = _controller.StartService(request);
-
-            // Assert
-            result.ShouldBeOfType<BadRequestObjectResult>();
-            var badRequestResult = result as BadRequestObjectResult;
-            var response = badRequestResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeFalse();
-            response.Message.ShouldBe("Cannot start a disabled service.");
-        }
-
-        [Fact]
-        public void StopService_ReturnsOkResult_WhenStopSucceeds()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "TestService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceManager.StopService(request.ServiceName).Returns(true);
-
-            // Act
-            var result = _controller.StopService(request);
-
-            // Assert
-            result.ShouldBeOfType<OkObjectResult>();
-            var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldBe("Service stopped successfully.");
-        }
-
-        [Fact]
-        public void StopService_ReturnsNotFound_WhenServiceDoesNotExist()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "NonExistentService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(false);
-
-            // Act
-            var result = _controller.StopService(request);
-
-            // Assert
-            result.ShouldBeOfType<NotFoundObjectResult>();
-        }
-
-        [Fact]
-        public void RestartService_ReturnsOkResult_WhenRestartSucceeds()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "TestService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceManager.RestartService(request.ServiceName).Returns(true);
-
-            // Act
-            var result = _controller.RestartService(request);
-
-            // Assert
-            result.ShouldBeOfType<OkObjectResult>();
-            var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldBe("Service restarted successfully.");
-        }
-
-        [Fact]
-        public void RestartService_ReturnsNotFound_WhenServiceDoesNotExist()
-        {
-            // Arrange
-            var request = new ServiceOperationRequest { ServiceName = "NonExistentService" };
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(false);
-
-            // Act
-            var result = _controller.RestartService(request);
-
-            // Assert
-            result.ShouldBeOfType<NotFoundObjectResult>();
-            var notFoundResult = result as NotFoundObjectResult;
-            var response = notFoundResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeFalse();
-            response.Message.ShouldBe("Service not found.");
-        }
-
-        [Fact]
-        public async Task ExportService_ReturnsOkResult_WhenExportSucceeds()
-        {
-            // Arrange
-            var request = new ExportServiceRequest
+            var services = new List<ServiceInfo>
             {
-                ServiceName = "TestService",
-                FilePath = "C:\\temp\\test-export.json",
-                FileType = "json"
+                new ServiceInfo { Name = "Service1", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic },
+                new ServiceInfo { Name = "Service2", Status = ServiceStatus.Stopped, StartupType = ServiceStartType.Manual },
+                new ServiceInfo { Name = "Service3", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic }
             };
-
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(true);
-            _serviceRepository.GetServiceAsync(request.ServiceName).Returns(Task.FromResult(new ServiceData
-            {
-                ServiceName = "TestService",
-                Description = "Test Description"
-            }));
+            _serviceManager.GetAllServices().Returns(services);
 
             // Act
-            var result = await _controller.ExportService(request);
+            var result = _controller.SearchServices(statusFilter: "Running");
 
             // Assert
             result.ShouldBeOfType<OkObjectResult>();
             var okResult = result as OkObjectResult;
-            var response = okResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeTrue();
-            response.Message.ShouldContain("exported");
+            var responseData = okResult!.Value as IEnumerable<ServiceStatusResponse>;
+            responseData.ShouldNotBeNull();
+            responseData.Count().ShouldBe(2);
+            responseData.All(s => s.Status == "Running").ShouldBeTrue();
         }
 
         [Fact]
-        public async Task ExportService_ReturnsNotFound_WhenServiceDoesNotExist()
+        public void SearchServices_ReturnsFilteredByStartupType()
         {
             // Arrange
-            var request = new ExportServiceRequest
+            var services = new List<ServiceInfo>
             {
-                ServiceName = "NonExistentService",
-                FilePath = "C:\\temp\\test-export.json"
+                new ServiceInfo { Name = "Service1", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic },
+                new ServiceInfo { Name = "Service2", Status = ServiceStatus.Stopped, StartupType = ServiceStartType.Manual },
+                new ServiceInfo { Name = "Service3", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic }
             };
-
-            _serviceManager.IsServiceInstalled(request.ServiceName).Returns(false);
+            _serviceManager.GetAllServices().Returns(services);
 
             // Act
-            var result = await _controller.ExportService(request);
+            var result = _controller.SearchServices(startupTypeFilter: "Automatic");
 
             // Assert
-            result.ShouldBeOfType<NotFoundObjectResult>();
-            var notFoundResult = result as NotFoundObjectResult;
-            var response = notFoundResult!.Value as ServiceResponse;
-            response.ShouldNotBeNull();
-            response.Success.ShouldBeFalse();
-            response.Message.ShouldBe("Service not found.");
+            result.ShouldBeOfType<OkObjectResult>();
+            var okResult = result as OkObjectResult;
+            var responseData = okResult!.Value as IEnumerable<ServiceStatusResponse>;
+            responseData.ShouldNotBeNull();
+            responseData.Count().ShouldBe(2);
+            responseData.All(s => s.StartupType == "Automatic").ShouldBeTrue();
+        }
+
+        [Fact]
+        public void SearchServices_ReturnsAllServices_WhenNoFilterProvided()
+        {
+            // Arrange
+            var services = new List<ServiceInfo>
+            {
+                new ServiceInfo { Name = "Service1", Status = ServiceStatus.Running, StartupType = ServiceStartType.Automatic },
+                new ServiceInfo { Name = "Service2", Status = ServiceStatus.Stopped, StartupType = ServiceStartType.Manual }
+            };
+            _serviceManager.GetAllServices().Returns(services);
+
+            // Act
+            var result = _controller.SearchServices();
+
+            // Assert
+            result.ShouldBeOfType<OkObjectResult>();
+            var okResult = result as OkObjectResult;
+            var responseData = okResult!.Value as IEnumerable<ServiceStatusResponse>;
+            responseData.ShouldNotBeNull();
+            responseData.Count().ShouldBe(2);
         }
     }
 }
